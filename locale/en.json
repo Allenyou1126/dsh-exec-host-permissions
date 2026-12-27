@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Execution host permissions",
+    "description": "Select available hosts in a new session or in Environment when idle. Dynamic selection includes future hosts. Missing directories may trigger remote connections. Disabling does not revoke recorded grants."
+  }
+}

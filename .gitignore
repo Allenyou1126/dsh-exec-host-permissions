@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.artideck/
+docs/artideck/
+coverage/

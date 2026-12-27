@@ -1,0 +1,4 @@
+- insert:
+    - id: exec-host-permissions
+      name: dsh-exec-host-permissions
+      config: {}

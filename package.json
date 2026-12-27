@@ -1,0 +1,22 @@
+{
+  "name": "dsh-exec-host-permissions",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Session-scoped execution host permissions for DeepSeek Harness",
+  "engines": { "node": ">=24.22.3", "dsh": "^0.4.0-rc.1" },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "src/*.js", "client.js", "locale/*.json", "cordis.patch.yml", "icon.svg"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-conversation"] }
+  },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "devDependencies": { "react": "19.2.3", "react-dom": "19.2.3", "jsdom": "26.1.0" }
+}
