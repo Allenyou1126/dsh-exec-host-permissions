@@ -284,8 +284,11 @@ export async function mount(ctx, config, lookup = directoryLookup(ctx.execHosts)
   }
   function idle(s) {
     const {agent} = s
-    return agent.status === 'idle' && !agent.inbox.nextStep.length && !agent.inbox.nextTurn.length &&
-      agents.turnBoundaryOf(agent.session).openTurnStartSeq === null
+    if (agent.status !== 'idle' || agents.turnBoundaryOf(agent.session).openTurnStartSeq !== null ||
+        agent.inbox.nextTurn.length) return false
+    // IM inject queues context for the next step without waking the agent.
+    // A live steer is covered by the running/open-turn checks above.
+    return agent.inbox.nextStep.every(({source}) => source.kind === 'im' && source.form === 'relay')
   }
   async function occupied(s) {
     if (!idle(s)) return true

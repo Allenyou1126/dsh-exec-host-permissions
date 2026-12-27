@@ -90,19 +90,28 @@ window.__ModuleLoader__.load({
         try {
           const data = await request(sessionId,{op:'view'})
           if (seq.current !== n) return
+          if (!open && draft && draft.revision !== data.revision) {
+            setError('stale')
+            return
+          }
           setError(''); setState(data)
           if (open) begin(data)
         } catch (err) { if (seq.current === n) report(err) }
         finally { opening.current = false }
       }
+      const forbidden = error === 'forbidden'
+      const watchBusy = !!draft && !saving && !['stale','uncertain'].includes(error) && (state.busy || error === 'busy')
       useEffect(() => {
-        if (draft) { if (!dialog.current.open) dialog.current.showModal(); return }
-        const sync = () => { if (!document.hidden) void load() }
-        void load()
+        if (forbidden) return
+        if (dialog.current && !dialog.current.open) dialog.current.showModal()
+        // Only recheck a read-only dialog. An editable draft must not be replaced by polling.
+        if (draft && !watchBusy) return
+        const sync = () => { if (!document.hidden) return load() }
+        if (!draft) void load()
         const stop = subscribe(sessionId,sync)
         const timer = window.setInterval(sync,5000)
         return () => { stop(); window.clearInterval(timer); ++seq.current }
-      },[sessionId,!!draft])
+      },[sessionId,!!draft,watchBusy,forbidden])
       const conflict = state?.block
       useEffect(() => {
         if (error !== 'forbidden' && (draft || saving || conflict || error)) return hold(sessionId,t(conflict || error || 'confirm'))

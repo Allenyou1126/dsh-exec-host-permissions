@@ -86,6 +86,75 @@ async function browser(t) {
   return {...webHost,render,click,doc,blocks}
 }
 
+test('idle IM context does not disable the environment editor or get consumed by saving', async t => {
+  const h = await browser(t)
+  const source = {kind:'im',form:'relay'}
+  await h.turn(h.agent,source)
+  const {createUserMessage} = runtime('@deepseek-ai/dsh-llm')
+  const passive = createUserMessage({source,content:[{type:'text',text:'IM background'}]})
+  h.agent.inject(passive)
+  await h.agent.whenIdle()
+  assert.equal(h.agent.status,'idle')
+  assert.equal(h.ctx.agents.turnBoundaryOf(h.agent.session).openTurnStartSeq,null)
+  await h.render('conversation.session.panel.environment.row')
+  await h.click('button')
+  const dialog = h.doc.querySelector('dialog')
+  assert.equal(dialog.querySelector('fieldset').disabled,false,dialog.querySelector('[role=alert]')?.textContent)
+  await h.click('input[value="fixed"]')
+  await h.click('button[type="submit"]')
+  const api = h.ctx.get('execHostPermissions')
+  await api.drain()
+  assert.deepEqual((await api.view(h.agent.id)).manual,['local'])
+  assert.deepEqual(h.agent.inbox.nextStep.map(m=>m.id),[passive.id])
+  assert.equal(h.requests.length,1)
+  await h.turn(h.agent,source)
+  assert.equal(h.requests.at(-1).messages.filter(m=>m.id===passive.id).length,1)
+})
+
+test('a busy environment editor becomes editable when the IM turn ends',async t=>{
+  const h=await browser(t)
+  const win=h.doc.defaultView
+  const timers=new Map()
+  let id=0
+  win.setInterval=fn=>{timers.set(++id,fn);return id}
+  win.clearInterval=key=>timers.delete(key)
+  Object.defineProperty(h.doc,'hidden',{value:false})
+  const entered=Promise.withResolvers(),release=Promise.withResolvers()
+  h.ctx.on('agent/request-finish',async(_,next)=>{entered.resolve();await release.promise;return next()})
+  const running=h.turn(h.agent,{kind:'im',form:'relay'})
+  await entered.promise
+  try {
+    await h.render('conversation.session.panel.environment.row')
+    await h.click('button')
+    assert.equal(h.doc.querySelector('fieldset').disabled,true)
+  } finally {release.resolve();await running}
+  await act(async()=>{for(const tick of timers.values())await tick()})
+  assert.equal(h.doc.querySelector('fieldset').disabled,false)
+  assert.equal(h.doc.querySelector('[role=alert]'),null)
+})
+
+test('an open busy editor never accepts changed permissions or retains a revoked owner view',async t=>{
+  const h=await browser(t)
+  const win=h.doc.defaultView
+  const timers=new Set()
+  win.setInterval=fn=>{timers.add(fn);return fn}
+  win.clearInterval=fn=>timers.delete(fn)
+  Object.defineProperty(h.doc,'hidden',{value:false})
+  const poll=()=>act(async()=>{for(const tick of [...timers])await tick()})
+  h.ctx.on('workspace/session-activity',async()=>[{kind:'job'}])
+  await h.render('conversation.session.panel.environment.row')
+  await h.click('button')
+  h.register('dev')
+  await poll()
+  assert.match(h.doc.querySelector('[role=alert]').textContent,/重新加载/)
+  assert.equal(h.doc.querySelector('button[type="submit"]').disabled,true)
+  await h.click('footer button:first-child')
+  win.fetch=async()=>new Response('forbidden',{status:403})
+  await poll()
+  assert.equal(h.doc.querySelector('dialog'),null)
+  assert.equal(h.blocks.get(h.agent.id),undefined)
+})
+
 test('new session and environment controls share intent, keep all distinct from fixed and restore defaults',async t=>{
   const h = await browser(t)
   h.register('dev')

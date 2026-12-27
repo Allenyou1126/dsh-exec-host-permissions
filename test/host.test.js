@@ -140,6 +140,45 @@ test('simultaneous saves and activity cannot override an in-flight edit', async 
   await assert.rejects(h.save(agent,['*']),/busy/)
 })
 
+test('passive IM input cannot mask real activity, a queued turn, or another pending input', async t=>{
+  const h=await setup(t)
+  const {createUserMessage}=runtime('@deepseek-ai/dsh-llm')
+  const im=()=>createUserMessage({source:{kind:'im',form:'relay'},content:[{type:'text',text:'IM'}]})
+  const {agent}=await h.create()
+  agent.inject(im())
+  const blocked=async()=>{
+    assert.equal((await h.state(agent)).busy,true)
+    await assert.rejects(h.save(agent,['local']),/busy/)
+  }
+  for(const kind of ['turn','job','subagent','approval']) {
+    const stop=h.ctx.on('workspace/session-activity',async(_,next)=>[{kind},...await next()])
+    await blocked()
+    await stop()
+  }
+  const queued=im()
+  agent.send(queued,'next-turn',false)
+  await blocked()
+  agent.inbox.remove(queued.id)
+  agent.inject(createUserMessage({source:{kind:'user'},content:[{type:'text',text:'pending'}]}))
+  await blocked()
+})
+
+test('a real IM turn with a pending IM message still refuses writes',async t=>{
+  const h=await setup(t)
+  const {agent}=await h.create()
+  const entered=Promise.withResolvers(), release=Promise.withResolvers()
+  h.ctx.on('agent/request-finish',async(_,next)=>{entered.resolve();await release.promise;return next()})
+  const source={kind:'im',form:'relay'}
+  const running=h.turn(agent,source)
+  await entered.promise
+  try {
+    agent.inject(runtime('@deepseek-ai/dsh-llm').createUserMessage({source,content:[{type:'text',text:'IM'}]}))
+    assert.equal((await h.state(agent)).busy,true)
+    await assert.rejects(h.save(agent,['local']),/busy/)
+    agent.inbox.clear()
+  } finally {release.resolve();await running}
+})
+
 test('a failed narrowing cannot silently run under an older broad grant', async t => {
   let down = false
   const h = await setup(t,{config:{defaultHosts:['*']}, lookup:async () => {
